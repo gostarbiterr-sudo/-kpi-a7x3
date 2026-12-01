@@ -193,6 +193,32 @@
         totalPrev: Object.values(A).reduce((a, o) => a + o.rev[1], 0), n: L.length, list: L };
     }
     // ---- аксессуары (отчётный месяц, к прошлому году)
+    // аксессуары и ЧДУ из «KPI месяц» — если нет отчётов по аксессуарам и сервисам
+    const accKpi = (cs) => {
+      const K = M.kpi; if (!K || !cs.length) return null;
+      const c = histPeriod(M, cs, Y, [Mo]), p = histPeriod(M, cs, Y - 1, [Mo]), q = histPeriod(M, cs, pY, [pm]);
+      if (!c || !isn(c.acc) || !isn(c.rev) || c.rev <= 0) return null;
+      const sh = (x) => (x && isn(x.acc) && isn(x.rev) && x.rev > 0 ? (x.acc / x.rev) * 100 : null);
+      const rows = cs.map((k) => K.stores[k]).filter(Boolean);
+      let att = null, dAtt = null, dPrevAtt = null;
+      if (cs.length === 1 && rows[0]) { att = rows[0].att; dAtt = rows[0].attYoy; dPrevAtt = rows[0].attPrev; }
+      else { const w = rows.filter((x) => isn(x.att) && isn(x.checks)); const W = w.reduce((a, x) => a + x.checks, 0); if (W) att = w.reduce((a, x) => a + x.att * x.checks, 0) / W; }
+      const t = { acc: c.acc, rev: c.rev, sh: sh(c), shPY: sh(p), dSh: pp(sh(c), sh(p)), yoy: pct(c.acc, p && p.acc), d: pp(c.acc, p && p.acc), accPY: p ? p.acc : null,
+        dPrev: pct(c.acc, q && q.acc), dPrevSh: pp(sh(c), sh(q)), att: isn(att) ? att : null, dAtt, dPrevAtt };
+      return { t, eco: [] };
+    };
+    const chduKpi = (cs) => {
+      const K = M.kpi; if (!K || !cs.length) return null;
+      const c = histPeriod(M, cs, Y, [Mo]), q = histPeriod(M, cs, pY, [pm]);
+      const rows = cs.map((k) => ({ x: K.stores[k], r: M.hist.stores[k] && M.hist.stores[k].y[Y] && M.hist.stores[k].y[Y]["Оборот"] ? M.hist.stores[k].y[Y]["Оборот"][Mo] : 0 })).filter((z) => z.x && isn(z.x.chdu));
+      if (!rows.length) return null;
+      const W = rows.reduce((a, z) => a + (z.r || 0), 0);
+      const avg = (f) => (W ? rows.reduce((a, z) => a + (f(z.x) || 0) * (z.r || 0), 0) / W : null);
+      const single = cs.length === 1 && rows.length === 1 ? rows[0].x : null;
+      const chdu = single ? single.chdu : avg((x) => x.chdu);
+      return { types: [], ext: [], srv: c && isn(c.srv) ? c.srv : 0, rev: c && isn(c.rev) ? c.rev : 0, goodsQty: 0, chdu, net: 0,
+        chduPrev: single ? (single.chdu - (single.chduPrev || 0)) : null, dPrevChdu: single ? single.chduPrev : null, dChduYoy: single ? single.chduYoy : null };
+    };
     const accAgg = (cs, m = Mo) => {
       if (!M.acc) return null;
       const E = {}, T = {};
@@ -208,14 +234,14 @@
       const eco = Object.entries(E).map(([n, o]) => { const x = der(o, n); x.dSh = pp(x.sh, x.shPY); x.dAtt = pp(x.att, x.attPY); return x; }).filter((x) => x.rev || x.acc).sort((a, b) => b.acc - a.acc);
       return { t, eco };
     };
-    res.acc = accAgg(codes);
+    res.acc = accAgg(codes) || accKpi(codes);
     // к прошлому месяцу (тот же файл, предыдущий месяц; для января — нет)
     // прошлый месяц берём, только если он в файле полный (иначе сравнение бессмысленно)
     const fullPrev = (src) => src && (src.cover[pm] == null || src.cover[pm] >= (M.dimPrev || 28) * 0.9);
     const accP = Mo > 0 && res.acc && fullPrev(M.acc) ? accAgg(codes, pm) : null;
     if (accP) { const t = res.acc.t, q = accP.t; t.accPrev = q.acc; t.dPrev = pct(t.acc, q.acc); t.dPrevSh = pp(t.sh, q.sh); t.dPrevAtt = pp(t.att, q.att);
       res.acc.eco.forEach((e) => { const o = accP.eco.find((x) => x.name === e.name); e.dPrevRub = o ? e.acc - o.acc : null; }); }
-    if (res.acc && res.bench) res.accBench = accAgg(res.bench.codes);
+    if (res.acc && res.bench) res.accBench = accAgg(res.bench.codes) || accKpi(res.bench.codes);
     if (M.acc && M.acc.cover[Mo] != null && M.acc.cover[Mo] < M.dim * 0.9) res.notes.push(`В отчёте по аксессуарам за ${MM.MONTHS[Mo]} не все дни (${M.acc.cover[Mo]} из ${M.dim}).`);
     // ---- сервисы по категориям
     const srvAgg = (cs, m) => {
@@ -231,11 +257,21 @@
       const eco = Object.entries(E).map(([n, o]) => { const x = der(o, n); x.dSh = pp(x.sh, x.shPY); return x; }).filter((x) => x.rev || x.srv || x.srvPY).sort((a, b) => b.srv - a.srv);
       return { t, eco };
     };
-    res.srv = srvAgg(codes, Mo);
+    // услуги без отчёта по сервисам: доля, год и месяц — из исторической справки (оборот услуг и оборот общий)
+    const srvFromHist = (cs) => {
+      if (!M.hist) return null;
+      const c = histPeriod(M, cs, Y, [Mo]), p = histPeriod(M, cs, Y - 1, [Mo]), q = histPeriod(M, cs, pY, [pm]);
+      if (!c || !isn(c.srv) || !isn(c.rev) || c.rev <= 0) return null;
+      const sh = (x) => (x && isn(x.srv) && isn(x.rev) && x.rev > 0 ? (x.srv / x.rev) * 100 : null);
+      const t = { srv: c.srv, sh: sh(c), dSh: pp(sh(c), sh(p)), yoy: pct(c.srv, p && p.srv), d: pp(c.srv, p && p.srv), srvPY: p ? p.srv : null,
+        srvPrev: q ? q.srv : null, dPrev: pct(c.srv, q && q.srv), dPrevSh: pp(sh(c), sh(q)) };
+      return { t, eco: [] };
+    };
+    res.srv = srvAgg(codes, Mo) || srvFromHist(codes);
     const srvP = Mo > 0 && res.srv && fullPrev(M.srvCat) ? srvAgg(codes, pm) : null;
     if (srvP) { const t = res.srv.t, q = srvP.t; t.srvPrev = q.srv; t.dPrev = pct(t.srv, q.srv); t.dPrevSh = pp(t.sh, q.sh);
       res.srv.eco.forEach((e) => { const o = srvP.eco.find((x) => x.name === e.name); e.dPrevRub = o ? e.srv - o.srv : null; }); }
-    if (res.srv && res.bench) res.srvBench = srvAgg(res.bench.codes, Mo);
+    if (res.srv && res.bench) res.srvBench = srvAgg(res.bench.codes, Mo) || srvFromHist(res.bench.codes);
     if (M.srvCat && M.srvCat.cover[Mo] != null && M.srvCat.cover[Mo] < M.dim * 0.9) res.notes.push(`В отчёте по сервисам за ${MM.MONTHS[Mo]} не все дни (${M.srvCat.cover[Mo]} из ${M.dim}).`);
     // ---- виды сервисов
     const typeAgg = (cs, m) => {
@@ -248,12 +284,12 @@
       const ext = ["ext2", "ext3", "ext5"].map((k, i) => ({ name: ["2 года", "3 года", "5 лет"][i], rub: T[k] || 0, qty: T[k + "q"] || 0 }));
       return { types, ext, srv: T.srv || 0, rev: T.rev || 0, goodsQty: T.goodsQty || 0, chdu: T.netBase ? ((T.net || 0) / T.netBase) * 100 : null, net: T.net || 0 };
     };
-    res.types = typeAgg(codes, Mo);
+    res.types = typeAgg(codes, Mo) || chduKpi(codes);
     const typP = Mo > 0 && res.types && fullPrev(M.srvType) ? typeAgg(codes, pm) : null;
     if (typP) { res.types.chduPrev = typP.chdu; res.types.dPrevChdu = pp(res.types.chdu, typP.chdu);
       res.types.types.forEach((t) => { const o = typP.types.find((x) => x.k === t.k); t.dPrevRub = o ? t.rub - o.rub : null; }); }
     if (res.types && res.bench) {
-      res.typesBench = typeAgg(res.bench.codes, Mo);
+      res.typesBench = typeAgg(res.bench.codes, Mo) || chduKpi(res.bench.codes);
       if (res.typesBench) for (const t of res.types.types) {
         const b = res.typesBench.types.find((x) => x.k === t.k);
         t.benchPen = b ? b.pen : null;

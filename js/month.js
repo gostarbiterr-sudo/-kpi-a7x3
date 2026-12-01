@@ -179,6 +179,55 @@
     return { stores: S, total: tot };
   }
 
+  // ---- «KPI месяц»: по магазинам — оборот, трафик, чеки, аксессуары, услуги, аттач, ЧДУ, с прошлым годом и прошлым месяцем
+  async function loadKpiMonth(book, f, M, say) {
+    const note = (kind, comment, rows) => M.files.push({ file: f.name, kind, rows: rows || 0, comment });
+    const { rows: per } = await KPI.xlsx.readSheet(book, book.sheets.find((x) => x.name === "отчетный период"));
+    const cur = per.slice(1).map((r) => String(r[0] ?? "").trim()).filter((x) => /^\d{8}$/.test(x)).sort();
+    if (!cur.length) return false;
+    const last = cur[cur.length - 1], days = cur.length;
+    if (!(days >= 28 && cur[0].slice(6, 8) === "01")) { note("KPI за период (не месяц)", `${days} дн. — в итогах месяца не используется`, days); return false; }
+    const Y = +last.slice(0, 4), Mo = +last.slice(4, 6) - 1, pm = (Mo + 11) % 12, pY = Mo === 0 ? Y - 1 : Y;
+    const { rows } = await KPI.xlsx.readSheet(book, book.sheets.find((x) => x.name === "Магазины ( только КМ)"));
+    const hi = rows.findIndex((r) => r && r[1] === "Магазин");
+    if (hi < 0) return false;
+    const H = rows[hi].map((h) => String(h ?? "").replace(/\s+/g, " ").trim());
+    const C = (n) => H.indexOf(n);
+    const need = ["Магазин", "Оборот", "Чеки", "Трафик", "Количество проданных товаров и услуг, шт", "Оборот Аксессуары", "Оборот Услуги"];
+    if (need.some((n) => C(n) < 0)) return false;
+    const num = (r, n) => { const i = C(n); const x = i >= 0 ? r[i] : null; return typeof x === "number" && isFinite(x) ? x : null; };
+    const back = (x, g) => (x != null && g != null && 1 + g / 100 > 0 ? x / (1 + g / 100) : null); // проценты в отчёте уже умножены на 100
+    // [метрика исторической справки, колонка значения, прирост к году, прирост к прошлому периоду]
+    const MAP = [["Оборот", "Оборот", "Прирост оборота к году %", "Прирост оборота к периоду %"],
+      ["Трафик", "Трафик", "Прирост трафика к году", "Прирост трафика к периоду"],
+      ["Кол-во чеков", "Чеки", "Прирост чеков к году %", "Прирост чеков к периоду %"],
+      ["Кол-во товаров", "Количество проданных товаров и услуг, шт", "Прирост кол-ва проданных товаров к году", "Прирост кол-ва проданных товаров к периоду"],
+      ["Оборот Акс", "Оборот Аксессуары", "Прирост оборота АКС к году", "Прирост оборота АКС к периоду"],
+      ["Оборот услуги", "Оборот Услуги", "Прирост оборота Услуги году", "Прирост оборота Услуги к периоду"]];
+    if (!M.hist) M.hist = { stores: {} };
+    M.kpi = { Y, Mo, stores: {} };
+    let n = 0;
+    for (const r of rows.slice(hi + 1)) {
+      if (!r) continue;
+      const code = normCode(r[C("Магазин")]); if (!code) continue;
+      const st = M.hist.stores[code] || (M.hist.stores[code] = { code, asm: "", dsm: "", city: "", brand: "", y: {} });
+      st.asm = String(r[C("ASM")] ?? st.asm ?? ""); st.city = String(r[C("Город")] ?? st.city ?? "");
+      const put = (y, nm, m, v) => { if (v == null) return; const Yr = (st.y[y] = st.y[y] || {}); (Yr[nm] = Yr[nm] || Array(13).fill(null))[m] = v; };
+      for (const [nm, col, yoy, prev] of MAP) {
+        const x = num(r, col); if (x == null) continue;
+        put(Y, nm, Mo, x); put(Y - 1, nm, Mo, back(x, num(r, yoy))); put(pY, nm, pm, back(x, num(r, prev)));
+      }
+      const pc = (n2) => num(r, n2);
+      // все проценты и п.п. в отчёте уже в процентах (как читает xlsx.js)
+      M.kpi.stores[code] = { checks: pc("Чеки"), att: pc("Аттач акс в 1 чеке с товаром (розница)"), attYoy: pc("Прирост аттача акс в 1 чеке к году, п.п."),
+        attPrev: pc("Прирост аттача акс в 1 чеке к периоду п.п."), chdu: pc("ЧДУ, %"), chduPrev: pc("Прирост ЧДУ к периоду, п.п."), chduYoy: pc("Прирост ЧДУ к году, п.п.") };
+      n++;
+    }
+    note("KPI месяц", `магазинов ${n}, ${MM_NAME(Mo)} ${Y}`, n);
+    return true;
+  }
+  const MM_NAME = (m) => MONTHS[m];
+
   // ---- определение файла
   async function tryLoad(f, say, M) {
     const nameL = key(f.name);
@@ -210,6 +259,9 @@
     if (!KPI.xlsx || !z.out["xl/workbook.xml"]) return false;
     let book;
     try { book = await KPI.xlsx.readWorkbook(f.buffer); } catch (e) { return false; }
+    // «KPI месяц» (отчёт с листами «Магазины ( только КМ)» и «отчетный период») — основной источник по магазинам
+    // файл остаётся и для анализа магазина (KPI день/неделя/месяц), поэтому здесь возвращаем false: её разберёт и он
+    if (book.sheets.some((x) => x.name === "Магазины ( только КМ)") && book.sheets.some((x) => x.name === "отчетный период")) { try { await loadKpiMonth(book, f, M, say); } catch (e) { console.error(e); } return false; }
     const cand = book.sheets.filter((s) => /кросс/i.test(s.name) || book.sheets.length === 1);
     for (const sh of cand) {
       const { rows } = await KPI.xlsx.readSheet(book, sh);
