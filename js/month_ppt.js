@@ -609,6 +609,12 @@
     }
     // место в регионе: все LfL-магазины, свои выделены
     Object.values(byReg).forEach(({ g, list }) => { if (g) vRank(pres, mk, foot, list); });
+    // аксессуары и сервисы — отдельными слайдами на каждый магазин (как в отчёте по одному магазину)
+    R.list.forEach((r) => {
+      const q = Object.assign({}, r, { monthLabel: `${r.monthLabel} · ${r.code}` });
+      n = sAcc(pres, q, n);
+      n = sSrv(pres, q, n);
+    });
     // 9. где хорошо и где плохо — полностью, без сокращений
     T2.forEach((st, k) => {
       const sl = page("Где хорошо и где плохо", "По блокам: ● зелёный — хорошо, ● красный — плохо, ● жёлтый — по-разному", k, T2);
