@@ -285,6 +285,19 @@
       return { types, ext, srv: T.srv || 0, rev: T.rev || 0, goodsQty: T.goodsQty || 0, chdu: T.netBase ? ((T.net || 0) / T.netBase) * 100 : null, net: T.net || 0 };
     };
     res.types = typeAgg(codes, Mo) || chduKpi(codes);
+    // изменения к прошлому месяцу и году (аттач, ЧДУ), которых нет в основном расчёте, — из «KPI месяц»
+    if (M.kpi) {
+      const hRev = (c) => { const st = M.hist && M.hist.stores[c]; const a = st && st.y[Y] && st.y[Y]["Оборот"]; return a && isn(a[Mo]) ? a[Mo] : 0; };
+      const kpiVal = (cs, f) => {
+        const rs = cs.map((c) => ({ x: M.kpi.stores[c], w: hRev(c) })).filter((z) => z.x && isn(z.x[f]));
+        if (!rs.length) return null;
+        if (cs.length === 1) return rs[0].x[f];
+        const W = rs.reduce((a, z) => a + z.w, 0);
+        return W ? rs.reduce((a, z) => a + z.x[f] * z.w, 0) / W : null;
+      };
+      if (res.acc && res.acc.t) { const t = res.acc.t; if (!isn(t.dPrevAtt)) t.dPrevAtt = kpiVal(codes, "attPrev"); if (!isn(t.dAtt)) t.dAtt = kpiVal(codes, "attYoy"); if (!isn(t.att)) t.att = kpiVal(codes, "att"); }
+      if (res.types) { const t = res.types; if (!isn(t.dPrevChdu)) t.dPrevChdu = kpiVal(codes, "chduPrev"); if (!isn(t.chdu)) t.chdu = kpiVal(codes, "chdu"); }
+    }
     const typP = Mo > 0 && res.types && fullPrev(M.srvType) ? typeAgg(codes, pm) : null;
     if (typP) { res.types.chduPrev = typP.chdu; res.types.dPrevChdu = pp(res.types.chdu, typP.chdu);
       res.types.types.forEach((t) => { const o = typP.types.find((x) => x.k === t.k); t.dPrevRub = o ? t.rub - o.rub : null; }); }
