@@ -244,6 +244,14 @@
   }
   // ---- вкладка «Картинки»: отчёт в том же виде, что и картинки для рассылки
   let picsSel = null, picsCache = {}, picsSeq = 0;
+  // фильтр блоков в картинке «Магазины — KPI» (общий для вкладки «Картинки» и диалога «Отправить»)
+  let storeBlocks = ["rev", "srv", "chdu", "acc"];
+  const STORE_BLK = [["rev", "Оборот"], ["srv", "Услуги"], ["chdu", "ЧДУ"], ["acc", "Аксессуары"]];
+  function storeBlkChips() { return STORE_BLK.map(([v, t]) => `<button type="button" class="pxc${storeBlocks.includes(v) ? " on" : ""}" data-b="${v}">${t}</button>`).join(""); }
+  function toggleStoreBlock(v) {
+    storeBlocks = storeBlocks.includes(v) ? storeBlocks.filter((x) => x !== v) : STORE_BLK.map((x) => x[0]).filter((x) => x === v || storeBlocks.includes(x));
+    if (!storeBlocks.length) storeBlocks = [v];
+  }
   function picKinds() {
     if (result.type === "region") return [["region", "Регион — главное", true], ["stores", "Магазины — KPI", true]];
     return [["store", "Магазин — главное", true], ["staff", "Продавцы — KPI", true]];
@@ -262,20 +270,24 @@
     const sec = document.createElement("section");
     sec.className = "tab"; sec.dataset.tab = "pics";
     sec.innerHTML = `<div class="pxbar">${sel.map(([v, t]) => `<button type="button" class="pxb" data-v="${v}">${t}</button>`).join("")}</div>` +
+      `<div class="pxbar pxblk">${storeBlkChips()}</div>` +
       `<p class="muted">Так отчёт выглядит в картинках для рассылки. Нажмите на картинку, чтобы увеличить.</p><div class="pxlist"></div>`;
     main.prepend(sec);
     sec.querySelectorAll(".pxb").forEach((b) => (b.onclick = () => { picsSel = b.dataset.v; renderPics(sec); }));
+    sec.querySelectorAll(".pxc").forEach((b) => (b.onclick = () => { toggleStoreBlock(b.dataset.b); renderPics(sec); }));
     btn.addEventListener("click", () => renderPics(sec));
   }
   async function renderPics(sec) {
     sec.querySelectorAll(".pxb").forEach((b) => b.classList.toggle("on", b.dataset.v === picsSel));
+    sec.querySelector(".pxblk").hidden = result.type !== "region";
+    sec.querySelectorAll(".pxc").forEach((b) => b.classList.toggle("on", storeBlocks.includes(b.dataset.b)));
     const list = sec.querySelector(".pxlist"), seq = ++picsSeq, kinds = picKinds();
     list.innerHTML = kinds.map(([, t]) => `<figure class="px"><figcaption>${esc(t)}</figcaption><div class="pxwait">Рисую…</div></figure>`).join("");
     for (let i = 0; i < kinds.length; i++) {
       const [k, t, dep] = kinds[i];
-      const ck = (dep ? picsSel : "-") + "|" + k;
+      const ck = (dep ? picsSel : "-") + "|" + k + (k === "stores" ? "|" + storeBlocks.join(",") : "");
       try {
-        if (!picsCache[ck]) { const img = await KPI.share.makeImage(result, picsSel, k); img.url = URL.createObjectURL(img.blob); picsCache[ck] = img; }
+        if (!picsCache[ck]) { const img = await KPI.share.makeImage(result, picsSel, k, { blocks: storeBlocks }); img.url = URL.createObjectURL(img.blob); picsCache[ck] = img; }
         if (seq !== picsSeq) return;
         const img = picsCache[ck], fig = list.children[i];
         fig.innerHTML = `<figcaption>${esc(t)}</figcaption><div class="pxwrap"><img src="${img.url}" alt="${esc(t)}"></div>` +
@@ -358,10 +370,12 @@
     document.querySelectorAll("#shPer button").forEach((b) => b.classList.toggle("on", b.dataset.p === shPer));
     document.querySelectorAll("#shKind button").forEach((b) => b.classList.toggle("on", b.dataset.k === shKind));
     $("#shPer").hidden = shKind === "csum";
+    $("#shBlk").hidden = shKind !== "stores";
+    document.querySelectorAll("#shBlk button").forEach((b) => b.classList.toggle("on", storeBlocks.includes(b.dataset.b)));
     const seq = ++shSeq;
     shImg = null; $("#shSend").disabled = $("#shSave").disabled = true;
     try {
-      const img = await KPI.share.makeImage(result, shPer, shKind !== "store" ? shKind : result.type === "region" ? "region" : "store");
+      const img = await KPI.share.makeImage(result, shPer, shKind !== "store" ? shKind : result.type === "region" ? "region" : "store", { blocks: storeBlocks });
       if (seq !== shSeq) return;
       shImg = img;
       if (shUrl) URL.revokeObjectURL(shUrl);
@@ -499,6 +513,7 @@
     $("#hCode").addEventListener("keydown", (e) => { if (e.key === "Enter") runHours(); });
     document.querySelectorAll("#shPer button").forEach((b) => (b.onclick = () => { shPer = b.dataset.p; renderShare(); }));
     document.querySelectorAll("#shKind button").forEach((b) => (b.onclick = () => { shKind = b.dataset.k; renderShare(); }));
+    document.querySelectorAll("#shBlk button").forEach((b) => (b.onclick = () => { toggleStoreBlock(b.dataset.b); renderShare(); }));
     $("#shSend").onclick = sendImage;
     $("#shSave").onclick = () => shImg && download(shImg.file);
     $("#shClose").onclick = () => $("#shareDlg").close();

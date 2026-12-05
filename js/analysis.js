@@ -600,6 +600,9 @@
     return { code: st.code, city: st.city || "", tc: st.tc || "", asm: st.asm || "", revenue: st.revenue, rev_p: val(st, "rev_p"), rev_l: val(st, "rev_l"), rev_y: val(st, "rev_y"),
       revMin: mn(["rev_p", "rev_y", "rev_l"]), effMin: mn(["eff_p", "eff_y", "eff_l", "effo_p", "effo_y", "effo_l"]), convMin: mn(["conv_p", "conv_y", "conv_l"]),
       conv: val(st, "conv"), acc_att: val(st, "acc_att"), srv_sh: val(st, "srv_sh"), chdu: val(st, "chdu"), avg: val(st, "avg"),
+      eff_p: val(st, "eff_p"), eff_y: val(st, "eff_y"), eff_l: val(st, "eff_l"),
+      srv_rev: val(st, "srv_rev"), srv_rev_p: val(st, "srv_rev_p"), srv_rev_y: val(st, "srv_rev_y"), srv_sh_p: val(st, "srv_sh_p"), srv_sh_y: val(st, "srv_sh_y"),
+      acc_rev: val(st, "acc_rev"), acc_rev_y: val(st, "acc_rev_y"), acc_sh: val(st, "acc_sh"), acc_att_p: val(st, "acc_att_p"), acc_att_y: val(st, "acc_att_y"),
       checks, failGroups: [...new Set(fails.map((c) => c.group))], nFail: fails.length, nChecks: checks.length, dY, dP };
   }
 

@@ -293,64 +293,109 @@
     return c;
   }
 
-  // ---------------------------------------------------------------- таблица магазинов региона
-  function storesCard(res, p) {
-    const P = res.periods[p], norms = res.norms, S = (P.stores || []).slice();
+  // ---------------------------------------------------------------- таблица магазинов региона (блоками)
+  // Блоки: оборот, услуги, ЧДУ, аксессуары. В каждом — свои колонки и сортировка от лучшего к худшему.
+  const STORE_BLOCKS = ["rev", "srv", "chdu", "acc"];
+  const STORE_BLOCK_NAME = { rev: "Оборот", srv: "Услуги", chdu: "ЧДУ", acc: "Аксессуары" };
+  function storeBlockDefs(norms) {
+    const Z = { norm: 0 };
+    return {
+      rev: { sort: "eff_y", note: "от лучшего к худшему по эффективности к году", cols: [
+        ["revenue", "Оборот", 0, " ₽", 180, false, {}], ["share", "Доля|в регионе", 1, "%", 130, false, {}],
+        ["rev_p", "Оборот|к периоду", 1, "%", 150, true, Z], ["rev_y", "Оборот|к году", 1, "%", 150, true, Z],
+        ["eff_p", "Эффектив.|к периоду", 1, " п.п.", 160, true, Z], ["eff_y", "Эффектив.|к году", 1, " п.п.", 160, true, Z]] },
+      srv: { sort: "srv_sh", note: "от лучшего к худшему по доле услуг", cols: [
+        ["srv_rev", "Оборот услуг", 0, " ₽", 180, false, {}], ["srv_sh", "Доля услуг", 1, "%", 140, false, { norm: norms.srv_share_min }],
+        ["srv_sh_p", "Доля|к периоду", 1, " п.п.", 150, true, Z], ["srv_sh_y", "Доля|к году", 1, " п.п.", 150, true, Z],
+        ["srv_rev_p", "Оборот|к периоду", 1, "%", 150, true, Z], ["srv_rev_y", "Оборот|к году", 1, "%", 150, true, Z]] },
+      chdu: { sort: "chdu", note: "от лучшего к худшему по ЧДУ", cols: [
+        ["chdu", "ЧДУ", 1, "%", 150, false, { norm: norms.chdu_min }], ["srv_sh", "Доля услуг", 1, "%", 150, false, { norm: norms.srv_share_min }]] },
+      acc: { sort: "acc_att", note: "от лучшего к худшему по аттачу", cols: [
+        ["acc_rev", "Оборот акс.", 0, " ₽", 180, false, {}], ["acc_sh", "Доля АКС", 1, "%", 140, false, {}],
+        ["acc_att", "Аттач", 1, "%", 130, false, { norm: norms.attach_min }],
+        ["acc_att_p", "Аттач|к периоду", 1, " п.п.", 150, true, Z], ["acc_att_y", "Аттач|к году", 1, " п.п.", 150, true, Z],
+        ["acc_rev_y", "Оборот акс.|к году", 1, "%", 150, true, Z]] },
+    };
+  }
+  // сортировка по полю: лучшие сверху, пустые в конце
+  function byField(f) {
+    return (a, b) => { const x = num(a[f]), y = num(b[f]); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return y - x; };
+  }
+  function storesCard(res, p, opt) {
+    const want = (opt && opt.blocks) || STORE_BLOCKS;
+    const sel = STORE_BLOCKS.filter((b) => want.includes(b));
+    const P = res.periods[p], norms = res.norms, all = P.stores || [];
     const title = `${res.name} — магазины`;
     const d = P.date_kpi;
     const sub = `${PERIOD_RU[p]}${d ? " · выгрузка " + ru(d) : ""}${res.level === "asm" ? " · ASM" : " · весь регион"}`;
-    const PAD = 40;
-    if (!S.length) {
-      const W = 1080, c = canvas(W, 400), ctx = c.getContext("2d");
+    const PAD = 40, NAMEW = 250, RH = 52, HEADH = 84, BARH = 56, TOP = 168;
+    if (!all.length) {
+      const W = 1100, c = canvas(W, 400), ctx = c.getContext("2d");
       ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, 400); header(ctx, W, title, sub);
       text(ctx, "Нет данных по магазинам региона за период.", PAD + 8, 260, 30, 400, C.text2); footer(ctx, W, 375); return c;
     }
-    const showAsm = res.level === "total" && S.some((x) => x.asm);
-    if (showAsm) S.sort((a, b) => String(a.asm).localeCompare(String(b.asm), "ru") || (b.revenue || 0) - (a.revenue || 0));
-    else S.sort((a, b) => (b.revenue || 0) - (a.revenue || 0));
-    // [поле, заголовок, знаков, единица, ширина, знак ±, правило раскраски]
-    const Z = { norm: 0 };
-    const cols = [["revenue", "Оборот", 0, " ₽", 170, false, {}], ["rev_p", "Оборот|к периоду", 1, "%", 122, true, Z], ["rev_y", "Оборот|к году", 1, "%", 112, true, Z],
-      ["rev_l", "Оборот|LfL", 1, "%", 104, true, Z], ["conv", "Конвер-|сия", 1, "%", 102, false, {}], ["convMin", "Конверсия|прирост*", 1, " пп", 126, true, Z],
-      ["effMin", "Эффек-|тивность*", 1, " пп", 126, true, Z], ["acc_att", "Аттач|АКС", 1, "%", 104, false, { norm: norms.attach_min }],
-      ["srv_sh", "Доля|услуг", 1, "%", 100, false, { norm: norms.srv_share_min }], ["chdu", "ЧДУ", 1, "%", 92, false, { norm: norms.chdu_min }]]
-      .filter(([cid]) => S.some((x) => x[cid] != null));
-    const col = {}; cols.forEach(([cid, , , , , , rule]) => (col[cid] = colorer(S.map((r) => num(r[cid])), rule)));
-    const NAMEW = 300, ASMW = showAsm ? 190 : 0;
-    const W = PAD * 2 + 44 + NAMEW + ASMW + cols.reduce((a, c) => a + c[4], 0) + 16;
-    const RH = 58, HEADH = 92;
-    const worst = (P.failCounts || []).filter((f) => f.n).sort((a, b) => b.n - a.n).slice(0, 4);
-    const H = 168 + 150 + HEADH + S.length * RH + 110;
+    const total = all.reduce((a, r) => a + (num(r.revenue) || 0), 0);
+    const showAsm = res.level === "total" && all.some((x) => x.asm);
+    const ASMW = showAsm ? 180 : 0;
+    const defs = storeBlockDefs(norms);
+    const blocks = sel.map((id) => {
+      const S = all.map((r) => Object.assign({}, r, { share: total && num(r.revenue) != null ? (r.revenue / total) * 100 : null })).sort(byField(defs[id].sort));
+      const cols = defs[id].cols.filter(([cid]) => S.some((x) => num(x[cid]) != null));
+      return { id, S, cols, note: defs[id].note };
+    }).filter((b) => b.cols.length);
+    const tableW = (cols) => cols.reduce((a, c) => a + c[4], 0);
+    const W = Math.max(1200, PAD * 2 + 44 + NAMEW + ASMW + Math.max(0, ...blocks.map((b) => tableW(b.cols))) + 16);
+    let H = TOP + 120;
+    blocks.forEach((b) => { b.h = BARH + HEADH + b.S.length * RH + 14; H += b.h + 28; });
+    H += 60;
+    if (!blocks.length) H += 60;
     const c = canvas(W, H), ctx = c.getContext("2d");
     ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
     header(ctx, W, title, sub);
-    let y = 168 + 30;
-    text(ctx, fit(ctx, worst.length ? "Чаще всего: " + worst.map((f) => `${f.label} — ${f.n} из ${f.total}`).join(" · ") : "Нарушений норм нет", W - PAD * 2, 25, 600), PAD + 4, y + 30, 25, 600, C.text2);
-    text(ctx, fit(ctx, `Нормы: конверсия и эффективность не ниже 0, оборот растёт, аттач ≥ ${fmt(norms.attach_min, 0)}%, доля услуг ≥ ${fmt(norms.srv_share_min, 1)}%, ЧДУ ≥ ${fmt(norms.chdu_min, 0)}%`, W - PAD * 2, 22), PAD + 4, y + 68, 22, 400, C.muted);
-    legend(ctx, PAD + 70, y + 92);
-    text(ctx, "* худший из период / год / LfL", PAD + 380, y + 110, 21, 400, C.muted);
-    y += 150;
-    rr(ctx, PAD, y, W - PAD * 2, HEADH + S.length * RH, 16, C.card);
-    tableHead(ctx, W, PAD, y, HEADH);
-    let x = PAD + 44;
-    text(ctx, "№", PAD + 22, y + 56, 22, 700, "#fff", "center");
-    text(ctx, "Магазин", x + 12, y + 56, 23, 700, "#fff"); x += NAMEW;
-    if (showAsm) { text(ctx, "ASM", x + 12, y + 56, 23, 700, "#fff"); x += ASMW; }
-    cols.forEach(([, t, , , w]) => { headCell(ctx, t, x + w - 12, y); x += w; });
-    y += HEADH;
-    S.forEach((r, i) => {
-      let xx = PAD + 44;
-      text(ctx, String(i + 1), PAD + 22, y + 38, 21, 400, C.muted, "center");
-      text(ctx, fit(ctx, [r.code, r.city].filter(Boolean).join(" · "), NAMEW - 24, 24, 600), xx + 12, y + 38, 24, 600); xx += NAMEW;
-      if (showAsm) { text(ctx, fit(ctx, r.asm || "—", ASMW - 20, 21, 400), xx + 12, y + 38, 21, 400, C.text2); xx += ASMW; }
-      cols.forEach(([cid, , dd, u, w, signed]) => {
-        const v = num(r[cid]), bg = col[cid](v);
-        if (bg) { ctx.fillStyle = bg; ctx.fillRect(xx + 2, y + 3, w - 4, RH - 6); }
-        text(ctx, v != null ? fmt(v, dd, signed) + u : "—", xx + w - 12, y + 38, 23, 400, C.text, "right");
-        xx += w;
+    let y = TOP + 24;
+    text(ctx, fit(ctx, `Нормы: аттач ≥ ${fmt(norms.attach_min, 0)}%, доля услуг ≥ ${fmt(norms.srv_share_min, 1)}%, ЧДУ ≥ ${fmt(norms.chdu_min, 0)}%`, W - PAD * 2, 24), PAD + 4, y + 22, 24, 400, C.muted);
+    legend(ctx, PAD + 70, y + 46);
+    y += 110;
+    if (!blocks.length) { text(ctx, "Блоки не выбраны.", PAD + 8, y + 30, 28, 400, C.text2); }
+    blocks.forEach((b) => {
+      const cols = b.cols, S = b.S, nm = STORE_BLOCK_NAME[b.id];
+      const colorOf = cols.map(([cid, , , , , , rule]) => colorer(S.map((r) => num(r[cid])), rule));
+      const avail = W - PAD * 2 - 44 - NAMEW - ASMW, tw = tableW(cols), k = tw ? avail / tw : 1;
+      const ws = cols.map((cc) => Math.floor(cc[4] * k));
+      const tableTop = y + BARH;
+      // полоса блока
+      rr(ctx, PAD, y, W - PAD * 2, BARH, 14, C.navy);
+      text(ctx, `${nm}`, PAD + 22, y + BARH / 2 + 9, 28, 700, "#fff");
+      text(ctx, b.note, W - PAD - 22, y + BARH / 2 + 8, 22, 400, "#D6E0F0", "right");
+      // шапка колонок
+      ctx.fillStyle = "#E8EDF5"; ctx.fillRect(PAD, tableTop, W - PAD * 2, HEADH);
+      let x = PAD + 44;
+      text(ctx, "№", PAD + 22, tableTop + HEADH / 2 + 8, 22, 700, C.navy, "center");
+      text(ctx, "Магазин", x + 12, tableTop + HEADH / 2 + 8, 24, 700, C.navy); x += NAMEW;
+      if (showAsm) { text(ctx, "ASM", x + 12, tableTop + HEADH / 2 + 8, 24, 700, C.navy); x += ASMW; }
+      cols.forEach(([, t], i) => {
+        const ls = t.split("|"), xr = x + ws[i] - 12;
+        ls.forEach((l, j) => text(ctx, l, xr, tableTop + HEADH / 2 + (j - (ls.length - 1) / 2) * 26 + 8, 21, 700, C.navy, "right"));
+        x += ws[i];
       });
-      ctx.fillStyle = C.line; ctx.fillRect(PAD, y + RH - 1, W - PAD * 2, 1);
-      y += RH;
+      // строки
+      let ry = tableTop + HEADH;
+      rr(ctx, PAD, ry, W - PAD * 2, b.S.length * RH + 14, 0, C.card);
+      S.forEach((r, i) => {
+        let xx = PAD + 44;
+        text(ctx, String(i + 1), PAD + 22, ry + RH / 2 + 8, 22, 400, C.muted, "center");
+        text(ctx, fit(ctx, [r.code, r.city].filter(Boolean).join(" · "), NAMEW - 24, 24, 600), xx + 12, ry + RH / 2 + 8, 24, 600); xx += NAMEW;
+        if (showAsm) { text(ctx, fit(ctx, r.asm || "—", ASMW - 20, 22, 400), xx + 12, ry + RH / 2 + 8, 22, 400, C.text2); xx += ASMW; }
+        cols.forEach(([cid, , dd, u, , signed], j) => {
+          const v = num(r[cid]), bg = colorOf[j](v), w = ws[j];
+          if (bg) { ctx.fillStyle = bg; ctx.fillRect(xx + 2, ry + 3, w - 4, RH - 6); }
+          text(ctx, v != null ? fmt(v, dd, signed) + u : "—", xx + w - 12, ry + RH / 2 + 8, 24, 400, C.text, "right");
+          xx += w;
+        });
+        ctx.fillStyle = C.line; ctx.fillRect(PAD, ry + RH - 1, W - PAD * 2, 1);
+        ry += RH;
+      });
+      y += b.h + 28;
     });
     footer(ctx, W, H - 28);
     return c;
@@ -364,11 +409,11 @@
     const d = new Date();
     return `${id}_${{ staff: "prodavcy", region: "region", stores: "magaziny" }[kind] || "magazin"}_${per}_${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.png`;
   }
-  async function makeImage(res, p, kind) {
-    const c = kind === "staff" ? staffCard(res, p) : kind === "stores" ? storesCard(res, p) : storeCard(res, p);
+  async function makeImage(res, p, kind, opt) {
+    const c = kind === "staff" ? staffCard(res, p) : kind === "stores" ? storesCard(res, p, opt) : storeCard(res, p);
     const blob = await toBlob(c);
     return { blob, file: new File([blob], fileName(res, p, kind), { type: "image/png" }), width: c.width, height: c.height };
   }
 
-  KPI.share = { storeCard, staffCard, storesCard, makeImage };
+  KPI.share = { storeCard, staffCard, storesCard, makeImage, STORE_BLOCKS, STORE_BLOCK_NAME };
 })(typeof globalThis !== "undefined" ? globalThis : this);
