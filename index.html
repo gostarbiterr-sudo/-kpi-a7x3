@@ -69,9 +69,6 @@ dialog::backdrop{background:rgba(0,0,0,.45)}dialog h2{font-size:17px;margin:0 0 
 .pxbar{display:flex;gap:6px;margin:16px 0 6px;flex-wrap:wrap}
 .pxb{border:1px solid var(--line);background:var(--surface);color:var(--text);padding:8px 16px;border-radius:18px;cursor:pointer;font:600 14px/1 inherit;font-family:inherit}
 .pxb.on{background:#1f3864;color:#fff;border-color:#1f3864}
-.pxc{border:1px dashed var(--line);background:var(--surface);color:var(--text);padding:8px 14px;border-radius:18px;cursor:pointer;font:600 14px/1 inherit;font-family:inherit}
-.pxc.on{background:#e8edf5;color:#1f3864;border:1px solid #1f3864}
-.pxc:not(.on){opacity:.55}
 .px{margin:14px 0 22px}.px figcaption{font-weight:700;margin:0 0 6px}.pxwait{padding:40px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
 .pxwrap{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#f4f5f7;cursor:zoom-in}.pxwrap img{display:block;width:100%;height:auto}
 .pxwrap.zoom{overflow:auto;cursor:zoom-out;-webkit-overflow-scrolling:touch}.pxwrap.zoom img{width:auto;max-width:none}
@@ -150,7 +147,6 @@ dialog::backdrop{background:rgba(0,0,0,.45)}dialog h2{font-size:17px;margin:0 0 
 <dialog id="shareDlg"><div class="dlg-h"><h2>Отправить картинкой</h2><button class="ghost x" id="shClose" type="button" aria-label="Закрыть">✕</button></div>
   <div class="seg2 small" id="shPer"><button type="button" data-p="month" class="on">Месяц</button><button type="button" data-p="week">Неделя</button><button type="button" data-p="day">День</button></div>
   <div class="seg2 small" id="shKind"><button type="button" data-k="store" class="on">Магазин — главное</button><button type="button" data-k="staff">Продавцы — KPI</button></div>
-  <div class="seg2 small" id="shBlk" hidden><button type="button" class="pxc on" data-b="rev">Оборот</button><button type="button" class="pxc on" data-b="srv">Услуги</button><button type="button" class="pxc on" data-b="chdu">ЧДУ</button><button type="button" class="pxc on" data-b="acc">Аксессуары</button></div>
   <img id="shPrev" alt="Предпросмотр картинки">
   <div class="row"><button id="shSend" type="button">↗ Отправить</button><button class="ghost" id="shSave" type="button">⬇ Сохранить</button></div>
   <p class="muted">Картинка рисуется на этом устройстве. Она уходит только туда, куда вы сами её отправите.</p>
